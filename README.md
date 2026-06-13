@@ -176,3 +176,7 @@ uv run python scripts\verify-handoff-output.py C:\path\to\handoff.md
 - **Zero lock-in** — no proprietary tooling required; agent-specific behavior is isolated in overlays.
 
 For the full specification, read `SKILL.md`.
+
+## License
+
+[MIT](LICENSE) — free to use, modify, and share.
