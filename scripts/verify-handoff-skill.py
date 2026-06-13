@@ -1,25 +1,45 @@
 #!/usr/bin/env python3
-"""Deterministic verifier: handoff skill achieves stated structural goals."""
+"""Deterministic verifier: the handoff skill is structurally sound and harness-portable.
+
+Resolves everything relative to this repo (Path(__file__).resolve().parents[1]), so it
+runs anywhere — no soma/grok install required, and no external dependency of any kind.
+
+Run with either launcher:
+    python3 scripts/verify-handoff-skill.py
+    uv run python scripts/verify-handoff-skill.py
+"""
 from __future__ import annotations
 
-import hashlib
 import re
 import sys
 from pathlib import Path
 
-HOME = Path.home()
-SOMA = HOME / ".soma" / "skills" / "handoff"
-GROK = HOME / ".grok" / "skills" / "handoff"
-SKILLS_MD = HOME / ".grok" / "skills" / "soma" / "skills.md"
+REPO = Path(__file__).resolve().parents[1]
 
 REQUIRED_FILES = [
     "SKILL.md",
-    "references/grok.md",
-    "references/template.md",
     "workflows/Handoff.md",
+    "references/template.md",
+    "references/destinations.md",
+    "references/claude-code.md",
+    "references/codex.md",
+    "references/pi.md",
+    "references/grok.md",
 ]
 
-# Assertion IDs for verified-task traceability
+# Core files that must NOT issue soma commands (soma is not a dependency).
+# grok.md is exempt: it documents soma calls as explicitly-optional sugar.
+SOMA_FREE_FILES = [
+    "SKILL.md",
+    "workflows/Handoff.md",
+    "references/template.md",
+    "references/destinations.md",
+    "references/claude-code.md",
+    "references/codex.md",
+    "references/pi.md",
+]
+FORBIDDEN_SOMA_CMDS = ["soma session", "soma doctor", "soma lifecycle", "bun run soma"]
+
 ASSERTIONS: list[tuple[str, str]] = []
 
 
@@ -31,57 +51,67 @@ def check(aid: str, ok: bool, detail: str) -> None:
         raise AssertionError(f"{aid}: {detail}")
 
 
-def read(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+def read(rel: str) -> str:
+    return (REPO / rel).read_text(encoding="utf-8")
 
 
 def main() -> int:
-    print("=== handoff skill verifier ===\n")
+    print("=== handoff skill verifier ===")
+    print(f"repo: {REPO}\n")
 
-    # A1: canonical file tree exists in Soma home
+    # A1: required file tree exists in this repo
     for rel in REQUIRED_FILES:
-        p = SOMA / rel
-        check("A1", p.is_file(), f"Soma home has {rel} ({p})")
+        check("A1", (REPO / rel).is_file(), f"repo has {rel}")
 
-    # A2: Grok projection mirrors Soma (byte-identical)
-    for rel in REQUIRED_FILES:
-        s, g = SOMA / rel, GROK / rel
-        check("A2", g.is_file(), f"Grok projection has {rel}")
-        if s.is_file() and g.is_file():
-            sh = hashlib.sha256(s.read_bytes()).hexdigest()
-            gh = hashlib.sha256(g.read_bytes()).hexdigest()
-            check("A2", sh == gh, f"{rel} soma/grok hash match")
+    skill = read("SKILL.md")
+    workflow = read("workflows/Handoff.md")
+    template = read("references/template.md")
+    destinations = read("references/destinations.md")
 
-    # A3: SKILL frontmatter contract
-    skill = read(SOMA / "SKILL.md")
-    check("A3", 'name: handoff' in skill, "frontmatter name: handoff")
-    check("A3", "argument-hint:" in skill, "argument-hint present")
-    check("A3", "/handoff" in skill, "trigger /handoff present")
+    # A2: SKILL frontmatter contract — minimal, portable (name + description only)
+    fm_match = re.match(r"---\n(.*?)\n---", skill, re.DOTALL)
+    check("A2", fm_match is not None, "SKILL.md has closed YAML frontmatter")
+    fm = fm_match.group(1) if fm_match else ""
+    check("A2", "name: handoff" in fm, "frontmatter name: handoff")
+    check("A2", "description:" in fm, "frontmatter description present")
+    check("A2", "triggers:" not in fm, "no 'triggers:' field (invalid in Claude Code/Codex/Pi)")
 
-    # A4: distinguishes handoff from compaction alternatives
-    for tool in ("**/handoff**", "/compact", "/fork", "/flush", "soma session handoff"):
-        needle = tool.replace("**", "")
-        check("A4", needle in skill, f"SKILL.md mentions {needle}")
+    # A3: description enables auto-invocation across harnesses
+    desc_match = re.search(r"description:\s*\|\s*\n((?:\s+.+\n)+)", skill)
+    desc = desc_match.group(1) if desc_match else ""
+    check("A3", len(desc) > 80, f"description length {len(desc)} > 80")
+    check("A3", len(desc) < 1536, f"description length {len(desc)} < 1536 (Claude Code/Codex cap)")
+    check("A3", "/handoff" in desc, "description mentions /handoff")
 
-    # A5: goal-directed new-session intent (not in-place compaction)
-    check(
-        "A5",
-        "new, focused session" in skill.lower() or "new, focused session" in skill,
-        "states new focused session purpose",
-    )
-    check("A5", "do not summarize the whole thread" in skill.lower(), "explicitly not compaction-style summary")
+    # A4: goal-directed new-session intent (not in-place compaction)
+    check("A4", "new, focused session" in skill, "states new focused session purpose")
+    check("A4", "do not summarize the whole thread" in skill.lower(), "explicitly not compaction-style summary")
 
-    # A6: workflow covers parse, gather, write, deliver
-    workflow = read(SOMA / "workflows" / "Handoff.md")
+    # A5: distinguishes handoff from alternatives by FUNCTION (no harness-specific command names required)
+    for needle in ("handoff", "compaction", "branch", "memory"):
+        check("A5", needle in skill.lower(), f"'when to use' table covers {needle}")
+
+    # A6: harness-portability is documented
+    check("A6", "harness-agnostic" in skill.lower(), "declares harness-agnostic")
+    for overlay in ("claude-code.md", "codex.md", "pi.md", "grok.md"):
+        check("A6", overlay in skill, f"SKILL.md points at references/{overlay}")
+    check("A6", "destinations.md" in skill, "SKILL.md names portable destinations fallback")
+
+    # A7: soma is NOT a dependency — core files issue no soma commands
+    for rel in SOMA_FREE_FILES:
+        body = read(rel)
+        for cmd in FORBIDDEN_SOMA_CMDS:
+            check("A7", cmd not in body, f"{rel} contains no '{cmd}'")
+
+    # A8: workflow covers parse, gather, write, deliver
     for step in ("Confirm goal", "Extract", "Compose document", "Write file", "Report to user"):
-        check("A6", step in workflow, f"workflow includes '{step}'")
+        check("A8", step in workflow, f"workflow includes '{step}'")
 
-    # A7: mandatory deliverables in workflow
-    check("A7", "Suggested skills" in workflow and "mandatory" in workflow.lower(), "suggested skills mandatory")
-    check("A7", "Suggested first message" in workflow, "first message mandatory in workflow")
+    # A9: mandatory deliverables in workflow
+    check("A9", "Suggested skills" in workflow and "mandatory" in workflow.lower(), "suggested skills mandatory")
+    check("A9", "Suggested first message" in workflow, "first message mandatory in workflow")
 
-    # A8: template has required handoff sections
-    template = read(SOMA / "references" / "template.md")
+    # A10: template has required handoff sections
     for section in (
         "Suggested first message",
         "Current state",
@@ -93,35 +123,23 @@ def main() -> int:
         "Suggested skills",
         "Failed approaches",
     ):
-        check("A8", section in template, f"template has '{section}'")
+        check("A10", section in template, f"template has '{section}'")
 
-    # A9: Grok overlay — policy-safe default destination
-    grok_ref = read(SOMA / "references" / "grok.md")
-    check("A9", "grok-handoffs" in grok_ref, "default temp grok-handoffs dir documented")
-    check("A9", "SCRATCHPAD" in grok_ref, "private SCRATCHPAD destination documented")
-    check("A9", "sanitize" in grok_ref.lower(), "sanitized public write path documented")
-    check("A9", "hook_denied" in grok_ref or "policy" in grok_ref.lower(), "policy/hook fallback documented")
+    # A11: portable destinations doc — per-OS temp + canonical first-message format
+    check("A11", "agent-handoffs" in destinations, "agent-handoffs temp subdir documented")
+    check("A11", "TMPDIR" in destinations and "TEMP" in destinations, "per-OS temp roots documented")
+    check("A11", "Continue from" in destinations, "canonical first-message 'Continue from'")
+    check("A11", "Read the handoff file in full first" in destinations, "first-message receiver contract")
+    check("A11", "Key artifacts:" in destinations, "first-message key artifacts line")
 
-    # A10: receiver contract — read FULL file
-    check("A10", "FULL file" in skill, "receiver contract requires reading FULL file")
+    # A12: receiver contract + quality bar in SKILL.md
+    check("A12", "FULL file" in skill, "receiver contract requires reading FULL file")
+    check("A12", "forward-looking" in skill.lower(), "quality bar forward-looking")
+    check("A12", "disposable" in skill.lower(), "quality bar disposable")
+    check("A12", "do not duplicate" in skill.lower(), "no-duplication rule present")
 
-    # A11: quality bar — forward-looking, disposable
-    check("A11", "Forward-looking" in skill or "forward-looking" in skill.lower(), "quality bar forward-looking")
-    check("A11", "Disposable" in skill or "disposable" in skill.lower(), "quality bar disposable")
-    check("A11", "do not duplicate" in skill.lower(), "no-duplication rule in SKILL.md")
-
-    # A12: registered in projected skills index
-    skills_md = read(SKILLS_MD) if SKILLS_MD.is_file() else ""
-    check("A12", "## handoff" in skills_md, "skills.md lists handoff")
-    check("A12", str(SOMA).replace("\\", "/") in skills_md or str(SOMA) in skills_md, "skills.md points at Soma home path")
-
-    # A13: description enables auto-invocation (non-trivial length + handoff keywords)
-    desc_match = re.search(r"description:\s*\|\s*\n((?:\s+.+\n)+)", skill)
-    desc = desc_match.group(1) if desc_match else ""
-    check("A13", len(desc) > 80, f"description length {len(desc)} > 80")
-    check("A13", "/handoff" in desc, "description mentions /handoff")
-
-    print(f"\n=== ALL {len([a for a in ASSERTIONS if a[1]=='PASS'])} ASSERTIONS PASSED ===")
+    passed = sum(1 for _, s in ASSERTIONS if s == "PASS")
+    print(f"\n=== ALL {passed} ASSERTIONS PASSED ===")
     return 0
 
 

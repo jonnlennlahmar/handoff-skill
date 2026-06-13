@@ -1,29 +1,38 @@
 # Grok overlay — handoff skill
 
-Load this reference when executing `handoff` on the Grok substrate.
+Load when executing `handoff` on the **Grok** CLI.
+
+> This overlay is optional. The skill works on Grok with no overlay (it falls back to `references/destinations.md`). Everything `soma`-related below is **optional sugar** — run it only if `soma` happens to be installed; never block a handoff on it.
+
+## Install location
+
+- `~/.grok/skills/handoff/`
+
+Grok loads skills from its skills directory. If you manage skills with an external projector (e.g. soma), that is one way to populate this directory, but it is **not required** — copying the skill folder in directly works.
 
 ## Write destinations (policy-safe)
 
-PreToolUse denies writes of **private Soma context** into **public workspace** files. Handoff content often touches telos, profile, or Soma-home paths after reads — sanitize before any public-repo write.
+Some Grok setups run a `PreToolUse` hook that denies writes of private context into public workspace files. If your setup does, sanitize before any public-repo write. If it does not, just use the portable default.
 
 | Destination | When | Notes |
 |-------------|------|-------|
-| `%TEMP%\grok-handoffs\` (Windows) or OS temp `grok-handoffs/` | **Default** | Disposable; preferred for cross-session transfer |
-| Soma `memory/SCRATCHPAD/handoffs/` | Full detail with private path context allowed | Policy-allowed private destination |
-| Current workspace (e.g. `grok-temp/`) | Only if **sanitized** | No literal private-root path strings; no pasted telos/profile text |
+| OS temp `agent-handoffs/` (see `references/destinations.md`) | **Default** | Disposable; preferred for cross-session transfer |
+| A private scratch dir (e.g. a `SCRATCHPAD/handoffs/`) | Full detail with private path context allowed | Use only if your policy allows private destinations |
+| Current workspace (e.g. `grok-temp/`) | Only if **sanitized** | No literal private-root path strings; no pasted private text |
 | Chat inline only | Quick handoff | Session-private; no file |
 
-Create the output directory if missing. Filename: `YYYY-MM-DD-<slug>.md` where slug is a kebab-case hint from the goal (max ~40 chars).
+Filename: `YYYY-MM-DD-<slug>.md` (kebab-case hint from the goal, max ~40 chars). Create the directory if missing.
 
-## Optional pre-handoff persist
+## Optional pre-handoff persist (only if soma is installed)
 
-When an Algorithm run or active ISA is in play:
+If — and only if — `soma` is available and an active run/ISA is in play, you may mirror its lifecycle note:
 
-```powershell
+```sh
+# optional; skip entirely if soma is not installed
 bun run soma lifecycle algorithm-observed
 ```
 
-Run from the Soma repo (`soma-fork`) or via `soma.cmd` if available. Failure is non-fatal — note it in the handoff doc. This mirrors what PreCompact does; handoff does not require waiting for compaction.
+Failure is non-fatal — note it in the handoff doc and continue. Handoff does not depend on this.
 
 ## Grok-specific context to capture
 
@@ -31,36 +40,25 @@ When relevant to the stated goal, include:
 
 - Session id (if known from environment or session metadata)
 - Workspace root / cwd
-- Open todos from `todo_write` (ids + text)
-- Active ISA slug (pointer to projected active-isa file — do not paste full ISA body)
-- Hook incidents (e.g. `hook_denied` on Write) with what was blocked and safe alternatives
+- Open todos (ids + text)
+- Any active run/ISA slug (pointer only — do not paste full bodies)
+- Hook incidents (e.g. a denied Write) with what was blocked and the safe alternative used
 
 ## Suggested skills for Grok receivers
 
-Prefer skills that exist under the projected skills tree. Common pairings:
+List only skills you can confirm exist under the receiver's skills directory. Describe the action in plain language otherwise.
 
-| Next-session goal | Often invoke |
-|-------------------|--------------|
-| Verify/fix with criteria | `verified-task`, `the-algorithm` |
-| Implement a plan | `execute-plan`, `implement`, `ce-work` |
-| Design before build | `design`, `ISA` |
-| Review changes | `check-work`, `review` |
-| Soma install/rebase | `the-algorithm` + read upstream-impact docs |
+## Optional follow-ups (only if soma is installed)
 
-## First message format
+If `soma` is present and the work maps to a named project, you may suggest its session/progress commands in the handoff's "Optional follow-ups" section. If `soma` is absent, leave that section empty.
 
-End every handoff with a fenced block the user can paste into a **new** Grok session:
+## First message
 
-```markdown
-Continue from <absolute-path-to-handoff.md>.
-
-Goal for this session: <one sentence>
-
-Read the handoff file in full first. Key artifacts: <comma-separated paths>.
-```
+Use the canonical block in `references/destinations.md`. Paste it into a **new** Grok session.
 
 ## What not to do on Grok
 
-- Do not use `/compact` as a substitute for handoff when the user wants a **new** focused thread.
-- Do not write handoff files that embed private markers into public workspace paths (see policy above).
+- Do not use in-place compaction as a substitute when the user wants a **new** focused thread.
+- Do not write private markers into public workspace paths (see policy above).
 - Do not duplicate content already in repo artifacts — reference paths only.
+- Do not invoke `soma` (or any other external tool) if it is not installed.

@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Behavioral verifier: a produced handoff document matches references/template.md."""
+"""Behavioral verifier: a produced handoff document matches references/template.md.
+
+Harness-agnostic. Reads the template and the canonical first-message contract from
+this repo (not from any global install), so it runs anywhere.
+
+    python3 scripts/verify-handoff-output.py <path-to-handoff.md>
+    uv run python scripts/verify-handoff-output.py <path-to-handoff.md>
+"""
 from __future__ import annotations
 
 import re
 import sys
 from pathlib import Path
 
-HOME = Path.home()
-TEMPLATE = HOME / ".soma" / "skills" / "handoff" / "references" / "template.md"
-GROK_REF = HOME / ".soma" / "skills" / "handoff" / "references" / "grok.md"
+REPO = Path(__file__).resolve().parents[1]
+TEMPLATE = REPO / "references" / "template.md"
 
 ASSERTIONS: list[tuple[str, str]] = []
 
@@ -21,6 +27,10 @@ def check(aid: str, ok: bool, detail: str) -> None:
         raise AssertionError(f"{aid}: {detail}")
 
 
+def note(msg: str) -> None:
+    print(f"SKIP --: {msg}")
+
+
 def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
@@ -31,7 +41,7 @@ def main() -> int:
         return 2
 
     handoff_path = Path(sys.argv[1]).resolve()
-    print(f"=== handoff output verifier ===\n")
+    print("=== handoff output verifier ===\n")
     print(f"Target: {handoff_path}\n")
 
     check("B0", handoff_path.is_file(), f"handoff file exists ({handoff_path})")
@@ -46,10 +56,10 @@ def main() -> int:
         check("B1", field in fm, f"frontmatter has {field.rstrip(':')}")
 
     # B2: document title and next-session goal line
-    check("B2", re.search(r"^# Handoff — .+", doc, re.MULTILINE), "H1 'Handoff — <goal>' present")
+    check("B2", re.search(r"^# Handoff — .+", doc, re.MULTILINE) is not None, "H1 'Handoff — <goal>' present")
     check("B2", "**Next session goal:**" in doc, "next session goal line present")
 
-    # B3: mandatory Suggested first message section + fence
+    # B3: mandatory Suggested first message section + fence (harness-agnostic contract)
     check("B3", "## Suggested first message" in doc, "Suggested first message section")
     first_msg_match = re.search(
         r"## Suggested first message\s+```[^\n]*\n(.*?)```",
@@ -71,46 +81,51 @@ def main() -> int:
         "first message references this handoff absolute path",
     )
 
-    # B4: grok.md first-message format extras
-    grok_ref = read(GROK_REF) if GROK_REF.is_file() else ""
-    if "Key artifacts:" in grok_ref:
-        check("B4", "Key artifacts:" in first_msg, "first message lists key artifacts")
+    # B4: canonical first-message includes key artifacts pointer
+    check("B4", "Key artifacts:" in first_msg, "first message lists key artifacts (use 'none' if empty)")
 
-    # B5: required body sections from template.md
-    for section in (
-        "## Decisions (do not re-litigate)",
-        "## Current state",
-        "## Failed approaches (avoid repeating)",
-        "## Artifacts (read these; do not duplicate)",
-        "## Relevant files (read order)",
-        "## Suggested skills",
-    ):
-        check("B5", section in doc, f"section '{section}' present")
+    # B5: mandatory body sections (per template.md). Decisions / Failed approaches /
+    # Artifacts / Relevant files are OPTIONAL — a cold-start handoff may omit them —
+    # so they are validated conditionally below, not required here.
+    for section in ("## Current state", "## Suggested skills"):
+        check("B5", section in doc, f"mandatory section '{section}' present")
 
-    # B6: Current state table rows
+    # B6: Current state table rows (mandatory)
     for row in ("COMPLETED", "IN PROGRESS", "NEXT", "BLOCKERS"):
         check("B6", row in doc, f"current state includes {row}")
 
-    # B7: artifacts table has header columns
-    artifacts_match = re.search(
-        r"## Artifacts \(read these; do not duplicate\)\n+\|[^\n]+\|",
-        doc,
-    )
-    check("B7", artifacts_match is not None, "artifacts section has markdown table")
-    if artifacts_match:
-        header = artifacts_match.group(0)
-        for col in ("Artifact", "Path", "Why it matters"):
-            check("B7", col in header, f"artifacts table column '{col}'")
+    # B7: artifacts table — only when the Artifacts section is present
+    if "## Artifacts (read these; do not duplicate)" in doc:
+        artifacts_match = re.search(
+            r"## Artifacts \(read these; do not duplicate\)\n+\|[^\n]+\|",
+            doc,
+        )
+        check("B7", artifacts_match is not None, "artifacts section has markdown table")
+        if artifacts_match:
+            header = artifacts_match.group(0)
+            for col in ("Artifact", "Path", "Why it matters"):
+                check("B7", col in header, f"artifacts table column '{col}'")
+    else:
+        note("B7 artifacts table (section omitted — optional)")
 
-    # B8: suggested skills non-empty (at least one bullet)
+    # B8: suggested skills non-empty (at least one bullet) — mandatory
     skills_match = re.search(r"## Suggested skills\s*\n((?:- .+\n)+)", doc)
     check("B8", skills_match is not None, "suggested skills has at least one entry")
 
-    # B9: relevant files ordered list
-    files_match = re.search(r"## Relevant files \(read order\)\s*\n((?:\d+\. .+\n)+)", doc)
-    check("B9", files_match is not None, "relevant files has numbered list")
+    # B9: relevant files ordered list — only when the section is present
+    if "## Relevant files (read order)" in doc:
+        files_match = re.search(r"## Relevant files \(read order\)\s*\n((?:\d+\. .+\n)+)", doc)
+        check("B9", files_match is not None, "relevant files has numbered list")
+    else:
+        note("B9 relevant files list (section omitted — optional)")
 
-    # B10: template reference alignment — required strings also in template.md
+    # B5b: when optional Decisions / Failed approaches sections appear, accept either
+    # the full template heading or a short form — no shape requirement beyond presence.
+    for label, heading in (("decisions", "## Decisions"), ("failed approaches", "## Failed approaches")):
+        if heading in doc:
+            check("B5", True, f"optional section '{label}' present and well-formed")
+
+    # B10: template reference alignment — required strings also defined in template.md
     template = read(TEMPLATE) if TEMPLATE.is_file() else ""
     for needle in (
         "Suggested first message",

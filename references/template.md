@@ -1,6 +1,10 @@
 # Handoff document template
 
-Use this structure when writing the handoff file. Omit sections that do not apply; keep the doc tight.
+Use this structure when writing the handoff file. The template is harness-neutral — do not embed commands or tool names that only exist in one harness unless you have confirmed the receiver runs it.
+
+**Mandatory sections (always include):** frontmatter, the `# Handoff — …` title, `**Next session goal:**`, `## Suggested first message`, `## Current state` (with all four rows), and `## Suggested skills`.
+
+**Optional sections (omit if they do not apply):** `## Decisions`, `## Failed approaches`, `## Artifacts`, `## Relevant files`, `## Policy / safety notes`, `## Optional follow-ups`. Keep the doc tight — a cold-start handoff with no prior decisions or artifacts may legitimately skip those.
 
 ```markdown
 ---
@@ -18,7 +22,7 @@ workspace: "<workspace root if relevant>"
 ## Suggested first message
 
 \`\`\`
-<paste-ready block for new session — see references/grok.md on Grok>
+<paste-ready block for the new session — see references/destinations.md for the portable format, or your harness overlay for extras>
 \`\`\`
 
 ## Decisions (do not re-litigate)
@@ -55,12 +59,11 @@ workspace: "<workspace root if relevant>"
 
 ## Policy / safety notes
 
-- <e.g. sanitize paths for public writes; hook denied earlier; secrets redacted>
+- <e.g. sanitize paths for public writes; a write hook denied earlier; secrets redacted>
 
-## Optional CLI follow-ups
+## Optional follow-ups
 
-- `soma session resume <project>` — if project progress exists
-- `soma doctor --substrate grok` — if install/projection health is in scope
+- <Only commands valid in the receiver's harness. Leave empty unless your overlay names a relevant project/session tool.>
 ```
 
 Keep total length proportional to goal complexity. Prefer pointers over prose.
