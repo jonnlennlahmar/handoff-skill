@@ -140,6 +140,36 @@ sh install.sh --list                           # show where it *would* install, 
 3. Read the handoff file in full — it's the map.
 4. Follow it to the referenced artifacts and pick up the work.
 
+### Windows save and resume example
+
+With the skill already available in your agent, create a scratch project from
+PowerShell. Use a new folder so the example has a known starting point.
+
+```powershell
+$project = Join-Path $env:TEMP 'Handoff Demo Project'
+New-Item -ItemType Directory -Path $project -ErrorAction Stop | Out-Null
+Set-Location -LiteralPath $project
+Set-Content -LiteralPath '.\brief.md' -Value @('Wide shot of the desk', 'Close-up of the notebook')
+```
+
+1. Open the scratch folder in the sending agent. Invoke the handoff skill with
+   this goal: “The brief is complete. Resume by creating `shot list.md` from the
+   two shots in `brief.md`. That file is the first unfinished action.”
+2. Open a fresh session in the same scratch folder. Paste the generated
+   **Suggested first message**. Use the full handoff path it prints, including
+   any spaces. If you read the handoff from PowerShell, pass the full path as
+   one quoted argument to `Get-Content -LiteralPath`.
+3. After reading the handoff, check the working folder and its referenced brief.
+
+   ```powershell
+   Get-Location
+   Get-Content -LiteralPath '.\brief.md'
+   ```
+
+   The folder should end in `Handoff Demo Project` and the brief should show
+   both shot descriptions. The first unfinished action is complete when
+   `shot list.md` exists in that folder and lists both shots.
+
 ## How it's organized
 
 - `SKILL.md` — the agent-facing skill: contract, workflow summary, quality bar.
